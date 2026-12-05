@@ -13,13 +13,22 @@ canvas{display:block;width:100vw;height:100vh}
 #line{position:fixed;left:0;right:0;bottom:46px;text-align:center;font:italic 26px Georgia,serif;color:rgba(255,240,224,.92);pointer-events:none;min-height:32px;text-shadow:0 1px 14px rgba(0,0,0,.5)}
 #line.on:after{content:'';display:inline-block;width:1px;height:24px;background:currentColor;margin-left:3px;vertical-align:-4px;animation:b 1s steps(1) infinite}
 @keyframes b{50%{opacity:0}}
+html,body,canvas{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+#f{display:none;position:fixed;left:50%;bottom:calc(44px + env(safe-area-inset-bottom));transform:translateX(-50%);width:min(86vw,420px);margin:0}
+#in{width:100%;box-sizing:border-box;height:46px;padding:0 18px;border-radius:23px;border:1px solid rgba(255,236,214,.35);background:rgba(20,12,30,.45);color:#fff3e6;font:italic 17px Georgia,serif;outline:none;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);-webkit-user-select:text;user-select:text}
+#in::placeholder{color:rgba(255,236,214,.55)}
+#in:focus{border-color:rgba(255,236,214,.8)}
+.t{display:none}
+@media (pointer:coarse){#f{display:block}#line{display:none}.t{display:inline}.k{display:none}#hint{bottom:calc(16px + env(safe-area-inset-bottom))}}
+@media (max-width:600px){#hud{left:18px;top:calc(16px + env(safe-area-inset-top))}#hud b{font-size:22px}#hud{font-size:9px;letter-spacing:.14em}#hint{font-size:9px;letter-spacing:.16em}}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <div id="hud"><b>Murmuration</b><span id="stat"></span></div>
 <div id="line"></div>
-<div id="hint">type a line &amp; press enter &nbsp;·&nbsp; move to hunt &nbsp;·&nbsp; click to clap &amp; wake the sound</div>
+<form id="f" autocomplete="off"><input id="in" maxlength="40" placeholder="write in the sky…" enterkeyhint="send" aria-label="Line for the flock to write"></form>
+<div id="hint"><span class="k">type a line &amp; press enter &nbsp;·&nbsp; move to hunt &nbsp;·&nbsp; click to clap &amp; wake the sound</span><span class="t">drag to hunt &nbsp;·&nbsp; tap to clap &amp; wake the sound</span></div>
 <script>
 (()=>{
 'use strict';
@@ -82,10 +91,17 @@ function resize(){
 /* ---------- text -> perches ---------- */
 function targetsFor(str){
  off.width=W;off.height=H;
- let fs=Math.min(H*.3,W*1.8/Math.max(3,str.length));const font=f=>`italic 600 ${f}px Georgia,'Times New Roman',serif`;
- ox.font=font(fs);const w=ox.measureText(str).width;if(w>W*.88){fs*=W*.88/w;ox.font=font(fs)}
- ox.textAlign='center';ox.textBaseline='middle';ox.fillStyle='#fff';const cy=H*.4;ox.fillText(str,W/2,cy);
- const y0=Math.max(0,(cy-fs)|0),y1=Math.min(H,(cy+fs)|0),d=ox.getImageData(0,y0,W,y1-y0).data;
+ // narrow screens: wrap words into balanced lines so letters stay large enough to read
+ let lines=[str];
+ if(W<H*1.1&&str.length>10){const per=Math.max(8,Math.ceil(str.length/Math.ceil(str.length/(W<500?10:14))));lines=[];let cur='';
+  for(const w of str.split(/\s+/)){if(cur&&(cur+' '+w).length>per){lines.push(cur);cur=w}else cur=cur?cur+' '+w:w}if(cur)lines.push(cur)}
+ const longest=Math.max(...lines.map(l=>l.length));
+ let fs=Math.min(H*.3/Math.max(1,lines.length*.8),W*1.8/Math.max(3,longest));const font=f=>`italic 600 ${f}px Georgia,'Times New Roman',serif`;
+ ox.font=font(fs);const w=Math.max(...lines.map(l=>ox.measureText(l).width));if(w>W*.88){fs*=W*.88/w;ox.font=font(fs)}
+ ox.textAlign='center';ox.textBaseline='middle';ox.fillStyle='#fff';
+ const lh=fs*1.05,cy=H*(W<H?.36:.4),top=cy-lh*(lines.length-1)/2;
+ lines.forEach((l,k)=>ox.fillText(l,W/2,top+k*lh));
+ const y0=Math.max(0,(top-fs)|0),y1=Math.min(H,(top+lh*(lines.length-1)+fs)|0),d=ox.getImageData(0,y0,W,y1-y0).data;
  let pts=[];
  for(let gap=2;gap<16;gap++){pts=[];
   for(let y=0;y<y1-y0;y+=gap){const sh=((y/gap)&1)?gap>>1:0;for(let x=sh;x<W;x+=gap)if(d[(y*W+x)*4+3]>140)pts.push(x,y+y0)}
@@ -235,8 +251,16 @@ addEventListener('pointermove',e=>{mouse.x=e.clientX;mouse.y=e.clientY;mouse.t=p
 addEventListener('pointerdown',e=>{audio();mouse.x=e.clientX;mouse.y=e.clientY;mouse.t=performance.now();
  const r=Math.min(W,H)*.32;for(let i=0;i<N;i++){if(hasT[i])continue;const dx=px[i]-e.clientX,dy=py[i]-e.clientY,d=Math.hypot(dx,dy)+1;
   if(d<r){const f=1-d/r;pa[i]=Math.max(pa[i],.5+f*.5);turn[i]=dx>0?1:-1;vx[i]+=dx/d*f*5*SC;vy[i]+=dy/d*f*5*SC}}gust(1)});
+addEventListener('pointerup',e=>{if(e.pointerType!=='mouse')mouse.t=-1e9});
+addEventListener('pointercancel',()=>{mouse.t=-1e9});
+const fEl=document.getElementById('f'),inEl=document.getElementById('in');
+inEl.addEventListener('pointerdown',e=>e.stopPropagation());
+inEl.addEventListener('focus',()=>{audio();lastKey=performance.now()});
+inEl.addEventListener('input',()=>{lastKey=performance.now()});
+fEl.addEventListener('submit',e=>{e.preventDefault();audio();lastKey=performance.now();
+ const v=inEl.value;if(v.trim()){form(v);inEl.value=''}else if(mode==='write')release();inEl.blur()});
 addEventListener('keydown',e=>{
- if(e.ctrlKey||e.metaKey||e.altKey)return;lastKey=performance.now();
+ if(e.target===inEl||e.ctrlKey||e.metaKey||e.altKey)return;lastKey=performance.now();
  if(e.key==='Enter'){if(typed.trim()){form(typed);typed=''}else if(mode==='write')release()}
  else if(e.key==='Backspace')typed=typed.slice(0,-1);
  else if(e.key==='Escape'){typed='';if(mode==='write')release()}
